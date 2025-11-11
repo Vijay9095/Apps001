@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vehicle & Drive Parts Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.1/jspdf.plugin.autotable.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background: #f8f9fa; margin: 30px; }
+  h1, h3 { color: #333; }
+  select, button, input { margin: 5px; padding: 8px; border-radius: 5px; border: 1px solid #ccc; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; background: white; }
+  th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+  .part-list { display: flex; flex-wrap: wrap; gap: 10px; }
+  .part-item { width: 230px; display: flex; align-items: center; justify-content: space-between; }
+  .controls, .manual-entry, .drive-section, .history-section { margin-top: 20px; background: #fff; padding: 15px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+  img.thumb { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; cursor: pointer; transition: transform 0.2s; }
+  img.thumb:hover { transform: scale(1.05); }
+  #imgModal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; }
+  #imgModal img { max-width: 80%; max-height: 80%; border-radius: 10px; }
+  #imgModal span { position: absolute; top: 20px; right: 40px; color: white; font-size: 40px; cursor: pointer; }
+  .tab-buttons { margin-top: 20px; }
+  .tab-buttons button { background: #007bff; color: white; border: none; padding: 8px 12px; border-radius: 5px; cursor: pointer; }
+  .tab-buttons button.active { background: #0056b3; }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  .delete-btn { background:red; color:white; border:none; padding:6px 10px; border-radius:5px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<h1>🚛 Vehicle & Drive Parts Tracker</h1>
+
+<!-- Tabs -->
+<div class="tab-buttons">
+  <button id="tab1Btn" class="active" onclick="showTab('mainTab', this)">Vehicle Parts</button>
+  <button id="tab2Btn" onclick="showTab('driveTab', this)">Drive Parts</button>
+  <button id="tab3Btn" onclick="showTab('historyTab', this)">Drive Parts History</button>
+</div>
+
+<!-- ========== TAB 1: VEHICLE PARTS ========== -->
+<div id="mainTab" class="tab-content active">
+  <label>Search Vehicle:</label>
+  <input type="text" id="vehicleSearch" placeholder="Search vehicle...">
+  <select id="vehicle"></select>
+
+  <h3>📅 Date:</h3>
+  <input type="date" id="entryDate">
+
+  <h3>🧰 Select Parts:</h3>
+  <div id="partsContainer" class="part-list"></div>
+
+  <div class="manual-entry">
+    <h3>➕ Add Manual Part</h3>
+    <input type="text" id="manualPartName" placeholder="Enter part name">
+    <input type="number" id="manualPartCount" placeholder="Count" min="1" style="width:100px">
+    <button onclick="addManualPart()">Add</button>
+  </div>
+
+  <div class="controls">
+    <button onclick="saveParts()">💾 Save Parts</button>
+    <button onclick="viewParts()">👁️ View Saved</button>
+    <button onclick="downloadExcel()">⬇️ Excel</button>
+    <button onclick="downloadPDF()">⬇️ PDF</button>
+    <button onclick="clearVehicleData()">🗑️ Clear Data</button>
+  </div>
+
+  <table id="dataTable">
+    <thead><tr><th>Vehicle</th><th>Date</th><th>Part</th><th>Count</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<!-- ========== TAB 2: DRIVE PARTS ========== -->
+<div id="driveTab" class="tab-content">
+  <div class="drive-section">
+    <h3>🚗 Drive Parts Entry</h3>
+    <label>Driver Name:</label>
+    <input type="text" id="driverName" placeholder="Enter driver name">
+    <label>Vehicle Number:</label>
+    <input type="text" id="autoVehicle" readonly style="background:#eee;">
+    <label>Upload Image:</label>
+    <input type="file" id="driverImage" accept="image/*" onchange="previewImage(event)">
+    <div id="imagePreview"></div>
+    <button onclick="saveDriveParts()">💾 Save Drive Parts</button>
+
+    <h3>📋 Current Drive Parts:</h3>
+    <table id="driveTable">
+      <thead>
+        <tr><th>Driver</th><th>Vehicle</th><th>Parts</th><th>Image</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ========== TAB 3: DRIVE PARTS HISTORY ========== -->
+<div id="historyTab" class="tab-content">
+  <div class="history-section">
+    <h3>📖 Drive Parts History</h3>
+    <table id="historyTable">
+      <thead>
+        <tr><th>Date</th><th>Driver</th><th>Vehicle</th><th>Parts</th><th>Image</th><th>Action</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <button onclick="clearDriveHistory()">🗑️ Clear All History</button>
+  </div>
+</div>
+
+<!-- ========== IMAGE MODAL ========== -->
+<div id="imgModal" onclick="closeModal()">
+  <span>&times;</span>
+  <img id="modalImg" src="">
+</div>
+
+<script>
+const vehicles = ["C7553","C7576","KA 01 AK 2266","KA 01 AK 2288","KA 01 AL 1266","KA 01 AL 1288",
+"KA 51 B 8499","KA 51 B 8677","KA 51 B 8688","TN 52 AA 0033","TN 52 AA 0077","TN 52 AA 0099",
+"TN 52 AA 0333","TN 52 AA 0666","TN 52 AA 2355","TN 52 AA 2799","TN 52 AA 3155","TN 52 AA 3177",
+"TN 52 AA 3299","TN 52 AA 3488","TN 52 AA 4866","TN 52 AA 5144","TN 52 AA 6233","TN 52 AA 6255",
+"TN 52 AA 6566","TN 52 AA 6755","TN 52 AA 7988","TN 52 AA 8177","TN 52 AA 8199","TN 52 AA 8388",
+"TN 52 AA 9822","TN 52 AB 0011","TN 52 AB 0044","TN 52 AB 3344","TN 52 AB 3455","TN 52 AB 3566",
+"TN 52 AB 3577","TN 52 AB 3599","TN 52 AB 3933","TN 52 AB 4004","TN 52 AB 5000","TN 52 AB 6166",
+"TN 52 AB 6299","TN 52 AB 6611","TN 52 AB 7007","TN 52 AB 7133","TN 52 AB 7199","TN 52 AB 7244",
+"TN 52 AB 8000","TN 52 AC 4233","TN 52 AC 4255","TN 52 AC 4288","TN 52 AC 4611","TN 52 AC 4633",
+"TN 52 AC 7333","TN 52 AC 7366","TN 52 AC 7455","TN 52 AC 7555","TN 52 AC 7855","TN 52 AC 8166",
+"TN 52 AD 3944","TN 52 AD 4088","TN 52 AD 4133","TN 52 AD 4355","TN 52 AD 4755","TN 52 AD 4988",
+"TN 52 AD 9488","TN 52 AD 9866","TN 52 AE 1244","TN 52 AE 1388","TN 52 AE 1544","TN 52 AE 3533",
+"TN 52 AE 3866","TN 52 AE 4244","TN 52 AE 8155","TN 52 AE 8399","TN 52 AE 8555","TN 52 AE 8699",
+"TN 52 AE 8744","TN 52 F 8781","TN 52 F 8942","TN 52 F 9127","TN 52 H 7166","TN 52 H 7355",
+"TN 52 J 1633","TN 52 J 1848","TN 52 J 2767","TN 52 J 3210","TN 52 J 3364","TN 52 J 6890",
+"TN 52 J 7270","TN 52 J 7870","TN 52 J 7909","TN 52 J 7911","TN 52 J 9280","TN 52 J 9281",
+"TN 52 J 9283","TN 52 J 9788","TN 52 J 9805","TN 52 J 9844","TN 52 L 5866","TN 52 L 5941",
+"TN 52 L 6124","TN 52 L 6140","TN 52 L 6349","TN 52 L 6925","TN 52 L 6964","TN 52 L 7004",
+"TN 52 L 7024","TN 52 P 4630","TN 52 P 4654","TN 52 R 3255","TN 52 R 5688","TN 52 R 6288",
+"TN 52 R 6355","TN 52 R 6377","TN 52 R 6588","TN 52 R 9266","TN 52 R 9366","TN 52 R 9766",
+"TN 52 R 9855","TN 52 R 9959","TN 91 Y 6345","TN52AE4699","TN52AE4955"];
+const parts = ["JACKEY","BIG LEVER","SMALL LEVER","WATER CAN","TRUCK KEY","ADBLUE KEY","DIESEL KEY","CONTAINER KEY",
+"BATTERY BOX","BATTERY","UPS","AUDIO SET SPEAKER","FAN","BED BIG","PILLOW","STOVE","COOKING ITEM COOKER",
+"NAME BOARD","REFLECTER STONE","HEAD LIGHT LIGHT COVER R","HEAD LIGHT LIGHT COVER L","DRIVER WOODEN SHEET",
+"BONNET WOODEN SHEET","CLEANER WOODEN SHEET","STEPNEY","LADDER","BUCKET","ATM CARD","RC FILE","BEDSHEETS"];
+
+const vehicleSelect = document.getElementById("vehicle");
+vehicles.forEach(v => {
+  const opt = document.createElement("option");
+  opt.value = v; opt.textContent = v;
+  vehicleSelect.appendChild(opt);
+});
+
+document.getElementById("vehicleSearch").addEventListener("input", function() {
+  const s = this.value.toLowerCase();
+  vehicleSelect.innerHTML = "";
+  vehicles.filter(v => v.toLowerCase().includes(s)).forEach(v => {
+    const opt = document.createElement("option");
+    opt.value = v; opt.textContent = v;
+    vehicleSelect.appendChild(opt);
+  });
+});
+
+vehicleSelect.addEventListener("change", () => {
+  document.getElementById("autoVehicle").value = vehicleSelect.value;
+});
+
+// Load parts list
+const partsContainer = document.getElementById("partsContainer");
+parts.forEach(p => {
+  const div = document.createElement("div");
+  div.className = "part-item";
+  const label = document.createElement("label");
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox"; checkbox.value = p;
+  const countInput = document.createElement("input");
+  countInput.type = "number"; countInput.placeholder = "Count"; countInput.min = 1; countInput.style.width = "60px";
+  label.appendChild(checkbox);
+  label.appendChild(document.createTextNode(" " + p));
+  div.appendChild(label); div.appendChild(countInput);
+  partsContainer.appendChild(div);
+});
+
+function addManualPart() {
+  const name = document.getElementById("manualPartName").value.trim();
+  const count = document.getElementById("manualPartCount").value;
+  if (!name || !count) return alert("Enter part name and count!");
+  const div = document.createElement("div");
+  div.className = "part-item";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox"; checkbox.checked = true; checkbox.value = name;
+  const label = document.createElement("label");
+  label.appendChild(checkbox); label.appendChild(document.createTextNode(" " + name));
+  const countInput = document.createElement("input");
+  countInput.type = "number"; countInput.value = count; countInput.style.width = "60px";
+  div.appendChild(label); div.appendChild(countInput);
+  partsContainer.appendChild(div);
+  document.getElementById("manualPartName").value = "";
+  document.getElementById("manualPartCount").value = "";
+}
+
+function saveParts() {
+  const vehicle = vehicleSelect.value;
+  const date = document.getElementById("entryDate").value;
+  if (!vehicle || !date) return alert("Select vehicle and date!");
+  const partItems = document.querySelectorAll(".part-item");
+  let data = JSON.parse(localStorage.getItem("vehicleData") || "[]");
+  partItems.forEach(item => {
+    const cb = item.querySelector("input[type='checkbox']");
+    const cnt = item.querySelector("input[type='number']");
+    if (cb.checked) data.push({ vehicle, date, part: cb.value, count: cnt.value || 1 });
+  });
+  localStorage.setItem("vehicleData", JSON.stringify(data));
+  alert("✅ Parts saved!");
+}
+
+function viewParts() {
+  const data = JSON.parse(localStorage.getItem("vehicleData") || "[]");
+  const tbody = document.querySelector("#dataTable tbody");
+  tbody.innerHTML = "";
+  data.forEach(d => {
+    tbody.innerHTML += `<tr><td>${d.vehicle}</td><td>${d.date}</td><td>${d.part}</td><td>${d.count}</td></tr>`;
+  });
+}
+
+function downloadExcel() {
+  const selectedVehicle = vehicleSelect.value;
+  let data = JSON.parse(localStorage.getItem("vehicleData") || "[]").filter(d => d.vehicle === selectedVehicle);
+  if (data.length === 0) return alert("No data found for selected vehicle!");
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, selectedVehicle);
+  XLSX.writeFile(wb, `${selectedVehicle}_Parts_List.xlsx`);
+}
+
+function downloadPDF() {
+  const { jsPDF } = window.jspdf;
+  const selectedVehicle = vehicleSelect.value;
+  let data = JSON.parse(localStorage.getItem("vehicleData") || "[]").filter(d => d.vehicle === selectedVehicle);
+  if (data.length === 0) return alert("No data found for selected vehicle!");
+  const doc = new jsPDF();
+  doc.text(`Vehicle Parts Report - ${selectedVehicle}`, 14, 15);
+  const tableData = data.map(d => [d.vehicle, d.date, d.part, d.count]);
+  doc.autoTable({ head: [["Vehicle", "Date", "Part", "Count"]], body: tableData, startY: 25 });
+  doc.save(`${selectedVehicle}_Parts_List.pdf`);
+}
+
+function clearVehicleData() {
+  const selectedVehicle = vehicleSelect.value;
+  if (!selectedVehicle) return alert("Select a vehicle!");
+  let data = JSON.parse(localStorage.getItem("vehicleData") || "[]");
+  data = data.filter(d => d.vehicle !== selectedVehicle);
+  localStorage.setItem("vehicleData", JSON.stringify(data));
+  alert("🗑️ Data cleared for " + selectedVehicle);
+  viewParts();
+}
+
+// ========== DRIVE PARTS ==========
+let uploadedImageBase64 = "";
+function previewImage(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = x => {
+    uploadedImageBase64 = x.target.result;
+    document.getElementById("imagePreview").innerHTML = `<img src="${uploadedImageBase64}" class="thumb" onclick="openModal('${uploadedImageBase64}')">`;
+  };
+  r.readAsDataURL(f);
+}
+
+function saveDriveParts() {
+  const driver = document.getElementById("driverName").value.trim();
+  const vehicle = document.getElementById("autoVehicle").value;
+  const selectedParts = Array.from(document.querySelectorAll("#partsContainer input[type='checkbox']:checked")).map(c => c.value);
+  if (!driver || !vehicle) return alert("Enter driver & select vehicle!");
+  if (selectedParts.length === 0) return alert("Select parts!");
+  if (!uploadedImageBase64) return alert("Upload driver image!");
+
+  const now = new Date().toLocaleString();
+  let data = JSON.parse(localStorage.getItem("driveParts") || "[]");
+  const record = { id: Date.now(), date: now, driver, vehicle, parts: selectedParts.join(", "), image: uploadedImageBase64 };
+  data.push(record);
+  localStorage.setItem("driveParts", JSON.stringify(data));
+  alert("✅ Drive Parts Saved!");
+  viewDriveParts();
+  loadDriveHistory();
+}
+
+function viewDriveParts() {
+  const data = JSON.parse(localStorage.getItem("driveParts") || "[]");
+  const tbody = document.querySelector("#driveTable tbody");
+  tbody.innerHTML = "";
+  data.forEach(d => {
+    tbody.innerHTML += `<tr>
+      <td>${d.driver}</td><td>${d.vehicle}</td><td>${d.parts}</td>
+      <td><img src="${d.image}" class="thumb" onclick="openModal('${d.image}')"></td></tr>`;
+  });
+}
+
+// ========== DRIVE HISTORY ==========
+function loadDriveHistory() {
+  const data = JSON.parse(localStorage.getItem("driveParts") || "[]");
+  const tbody = document.querySelector("#historyTable tbody");
+  tbody.innerHTML = "";
+  data.forEach((d) => {
+    tbody.innerHTML += `<tr>
+      <td>${d.date}</td><td>${d.driver}</td><td>${d.vehicle}</td>
+      <td>${d.parts}</td><td><img src="${d.image}" class="thumb" onclick="openModal('${d.image}')"></td>
+      <td><button class="delete-btn" onclick="deleteDriveHistory(${d.id})">🗑️ Delete</button></td>
+    </tr>`;
+  });
+}
+
+function deleteDriveHistory(id) {
+  if (!confirm("Are you sure to delete this record?")) return;
+  let data = JSON.parse(localStorage.getItem("driveParts") || "[]");
+  data = data.filter(d => d.id !== id);
+  localStorage.setItem("driveParts", JSON.stringify(data));
+  loadDriveHistory();
+  alert("🗑️ Record deleted!");
+}
+
+function clearDriveHistory() {
+  if (confirm("Clear all Drive Parts history?")) {
+    localStorage.removeItem("driveParts");
+    loadDriveHistory();
+  }
+}
+
+// ========== IMAGE MODAL ==========
+function openModal(src) {
+  document.getElementById("modalImg").src = src;
+  document.getElementById("imgModal").style.display = "flex";
+}
+function closeModal() {
+  document.getElementById("imgModal").style.display = "none";
+}
+
+// ========== TABS ==========
+function showTab(tabId, btn) {
+  document.querySelectorAll(".tab-content").forEach(t => t.classList.remove("active"));
+  document.getElementById(tabId).classList.add("active");
+  document.querySelectorAll(".tab-buttons button").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  if (tabId === "driveTab") viewDriveParts();
+  if (tabId === "historyTab") loadDriveHistory();
+}
+</script>
+</body>
+</html>
